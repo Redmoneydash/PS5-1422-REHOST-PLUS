@@ -18,14 +18,15 @@ firmware. See [reproducing.md](reproducing.md) for what you need and
 [provenance.md](provenance.md) for the artifact identities to check yours against.
 
 **Can it run userland / programs?**
-**Synthetic yes, genuine no.** ACTDSP (our GDB-side ELF loader) runs plain
-ELF64 processes at ring 3 and services real syscalls — but via **our** loader,
-not Sony's SELF loader. Genuine Orbis binaries — including the kernel's own
-*embedded* init — are SELF-encrypted (segments are ciphertext; proven by
-entropy + a `#PF` on entry). Decryption needs the secure processor's auth-manager
-SM (fused keys — no offline decryptor). So: real kernel process-creation and
-syscall mechanics, synthetic process image. Registered `FS-01`–`FS-09` in the
-[synthetic register](synthetic-register.md); evidence `evidence/logs/session_orbis_msc-*`.
+**Synthetic loader, genuine binary — partially.** ACTDSP (our GDB-side ELF
+loader) runs plain ELF64 processes at ring 3 and services real syscalls — and
+it can now load a **decrypted** Orbis ELF (kyty's `mini-syscore`), which runs
+genuine Sony code at CPL3 and makes real syscalls (`#202 __sysctl`). The
+kernel's own *embedded* init is SELF-encrypted (ciphertext → `#PF`), and
+genuine SELF *exec* of external binaries needs the secure processor's
+fused-key SM. Current wall: Orbis TLS/`%fs` init + the runtime env
+(`sce*`/`/dev`/services). See `REAL_ORBIS_USERLAND.md`. Registered `FS-01`–`FS-09`
+in the [synthetic register](synthetic-register.md).
 
 **Can it boot Orbis / run games?**
 Not yet. Two separate walls: (1) genuine Orbis binaries are **SELF**-encrypted and decrypt only

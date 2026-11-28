@@ -3,8 +3,8 @@
 # PS5-1422-REHOST-PLUS
 
 **The genuine PS5 14.22 kernel, booted under QEMU on PC — pushed past the
-upstream double-fault wall into CPL3 userspace, and on toward real Orbis
-userland and the A53/MP4 coprocessor bridge.**
+upstream double-fault wall into CPL3 userspace, now executing real decrypted
+Orbis code, and on toward the A53/MP4 coprocessor bridge.**
 
 ![kernel](https://img.shields.io/badge/kernel-14.22%20r230580-informational)
 ![hypervisor](https://img.shields.io/badge/Sony%20hypervisor-none-success)
@@ -40,6 +40,11 @@ Upstream's boot ends at `start_init: trying /mini-syscore.elf` →
 - **Mapped the PS5 syscall ABI** (FreeBSD-amd64 `syscallnames[]`) and verified
   `open`/`read`/`write`/`getpid`/`execve` on real files; fixed the `read()`
   `__mtx_unlock_flags` `td_locks` panic; IOPL console → serial.
+- **Real decrypted Orbis code at CPL3** — feed kyty's *decrypted*
+  `mini-syscore` (plaintext ELF64) through ACTDSP: solved the Orbis entry
+  contract (`rdi` = args-block ptr), reached ring 3, and made a genuine
+  syscall (`#202 __sysctl`). Now blocked on TLS/`%fs` + init abort.
+  (`REAL_ORBIS_USERLAND.md`, `evidence/logs/session_orbis_kyty-*`)
 - **Proved the embedded init is SELF-encrypted** — the kernel's embedded
   `mini-syscore` is a SELF: ELF header plaintext but `.text`/`.rodata`/`.data`
   segments encrypted (entropy 7.73). ACTDSP reaches CPL3 but executes
@@ -53,7 +58,15 @@ Upstream's boot ends at `start_init: trying /mini-syscore.elf` →
 
 ## Seeing it work
 
-Custom userspace runs at CPL3 and talks to the kernel through real syscalls.
+**The headline:** kyty's *decrypted* Orbis `mini-syscore` — genuine Sony
+userland — runs at CPL3 on the genuine kernel and issues a real syscall
+([`evidence/logs/session_orbis_kyty-gdbstep.log`](evidence/logs/session_orbis_kyty-gdbstep.log):
+`size=0xdb4c4` → `rdi=0x7fece0` → `USER MODE REACHED` → `SYSCALL[0] #=202`).
+See [`REAL_ORBIS_USERLAND.md`](REAL_ORBIS_USERLAND.md) for the entry contract
+and the TLS wall ahead.
+
+Custom userspace also runs at CPL3 and talks to the kernel through real
+syscalls.
 `custom/console.S` + `custom/init.S` are the proof — a few hundred
 lines of asm that `open`/`read`/`write`/`getpid`/`execve`-chain and print to
 serial via an IOPL `outb(0x408)` console. The committed run is in
@@ -65,12 +78,13 @@ See [`V7_EXEC_AUTH_BYPASS.md`](V7_EXEC_AUTH_BYPASS.md) for the full chain.
 ## What's genuine vs. synthetic — read this first
 
 - **Genuine:** the 14.22 kernel is the real signed retail build executing its
-  own code; syscall/file/device behavior below the boundary is real.
-- **Synthetic:** userspace is *our* mechanism (ACTDSP loader + IOPL console),
-  not Sony's SELF loader — it exists because genuine SELF exec needs the
-  secure processor. The embedded init binaries are SELF-encrypted, so ACTDSP
-  currently runs *our* plain test ELFs, not real Orbis. Kernel substitutions
-  are registered as `S-xx`/`FS-xx` in
+  own code; syscall/file/device behavior below the boundary is real — and the
+  *binary* can now be real decrypted Orbis (kyty `mini-syscore` runs at CPL3).
+- **Synthetic:** the *loader* is ours (ACTDSP + IOPL console), not Sony's
+  SELF loader — it exists because genuine SELF exec needs the secure
+  processor. The Orbis process *environment* (TLS, `sce*` coverage, `/dev`,
+  services) is still being built. Kernel substitutions are registered as
+  `S-xx`/`FS-xx` in
   [`docs/synthetic-register.md`](docs/synthetic-register.md).
 
 Every substitution is written down with its address and how to undo it. The

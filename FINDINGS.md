@@ -51,12 +51,18 @@ execve→user transition. That is upstream's stopping point.
   `mini-syscore` through ACTDSP: it reaches CPL3 but the `.text` is SELF
   ciphertext (entropy 7.73) → immediate `#PF`. Confirms the SELF/SM wall
   applies to the *embedded* init too, not just external binaries.
+- **Ran real decrypted Orbis code at CPL3** — fed kyty's *decrypted*
+  `mini-syscore` (plaintext ELF64, 13.60): solved the Orbis entry contract
+  (`rdi` = args-block ptr), reached CPL3, and made a genuine syscall
+  (`#202 __sysctl`). Now blocked on TLS/`%fs` init + an init abort.
+  (`REAL_ORBIS_USERLAND.md`, `evidence/logs/session_orbis_kyty-*`)
 - **Located a real 13.60 NAND dump** and confirmed its OS binaries are
   SELF-encrypted → the plaintext-binary path to Orbis boot.
 
 In short: **upstream reaches `start_init`→#DF; this fork reaches synthetic
-CPL3 userspace, proves the embedded init is SELF-encrypted, and maps the
-route to real Orbis + the A53/MP4 bridge.**
+CPL3 userspace, proves the embedded init is SELF-encrypted, runs *real
+decrypted* Orbis code at ring 3 (genuine syscalls), and maps the route to
+the A53/MP4 bridge.**
 
 ---
 
@@ -89,8 +95,9 @@ deci5s service protocol.
 | 10 | `read()` panic fix (`__mtx_unlock_flags` `td_locks` underflow NOP) | DONE | `V7_EXEC_AUTH_BYPASS.md` |
 | 11 | Console output via IOPL=3 `outb(0x408)`→`isa-debugcon`→serial | DONE | `custom/console.S`, `V7_EXEC_AUTH_BYPASS.md` |
 | 11b | Embedded `mini-syscore` via ACTDSP → CPL3, but `.text` is SELF ciphertext → `#PF` (proves embedded init is encrypted too) | DIAGNOSED | `evidence/logs/session_orbis_msc-*`, `SELF_DECRYPT_NOTES.md` |
+| 11c | **Real decrypted Orbis `mini-syscore` (kyty, 13.60) at CPL3 — genuine code + syscall #202; entry contract (`rdi`=args) solved; blocked on TLS/`%fs` + init abort** | DONE (executes + syscalls; full init needs TLS + runtime env) | `REAL_ORBIS_USERLAND.md`, `evidence/logs/session_orbis_kyty-*` |
 | 12 | A53/MP4 PCI bridge: topology, BAR2, mailbox, QEMU device models | IN PROGRESS | `A53_QEMU_NOTES.md` |
-| 13 | Boot real Orbis userspace to a working shell/services | BLOCKED (embedded init is SELF-encrypted → needs SM decrypt or plaintext binaries) | `SELF_DECRYPT_NOTES.md`, `A53_QEMU_NOTES.md` |
+| 13 | Boot real Orbis userspace to a working shell/services | BLOCKED→IN PROGRESS (real Orbis code runs; needs TLS + genuine loader or `sce*` coverage) | `REAL_ORBIS_USERLAND.md`, `SELF_DECRYPT_NOTES.md` |
 
 ## 3. The two execution paths (do not conflate)
 
@@ -101,10 +108,11 @@ deci5s service protocol.
   This is **our** mechanism, not Sony's SELF loader. It exists because the
   genuine path is gated by the secure processor (next section). Treat every
   ACTDSP behavior as an emulation decision, not hardware fact.
-- **ACTDSP can load any plain ELF64** — but the *embedded* init binaries are
-  SELF (encrypted segments), so feeding `blob2` reaches CPL3 then `#PF`s on
-  ciphertext. Genuine Orbis execution needs a **decrypted** binary (kyty set)
-  or SELF decryption (SM wall). This is the current frontier.
+- **ACTDSP can load any plain ELF64 — including real Orbis** — the *embedded*
+  init binaries are SELF (encrypted), but a **decrypted** Orbis ELF (kyty's
+  `mini-syscore`) runs genuine code at CPL3 and makes real syscalls once the
+  Orbis entry contract (`rdi` = args-block) is supplied. Blocked next on
+  TLS/`%fs` and the runtime env. This is the current frontier.
 
 ## 4. The SELF / secure-processor wall (the central finding)
 
@@ -151,6 +159,7 @@ PS5 PCI topology (from `A53_QEMU_NOTES.md`):
 | File | Contents |
 |------|----------|
 | `V7_EXEC_AUTH_BYPASS.md` | exec→CPL3, ACTDSP loader, syscall map, read/console fixes — **start here for userspace** |
+| `REAL_ORBIS_USERLAND.md` | real decrypted Orbis code at CPL3 — entry contract, syscall #202, TLS wall — **the current frontier** |
 | `SELF_DECRYPT_NOTES.md` | SELF format fully parsed; SM-mediated decrypt; why offline decrypt fails |
 | `A53_QEMU_NOTES.md` | kernel RE log, PCI topology, A53/MP4 bridge, PUP extraction, key-material catalog (redacted) |
 | `GS0_TRAP_RETURN_NOTES.md` / `V6_GS_FIX_NOTES.md` | the GS/CR3 double-fault root cause + fix |
@@ -167,12 +176,13 @@ PS5 PCI topology (from `A53_QEMU_NOTES.md`):
 ## 7. Known limitations / honest caveats
 
 - The *loader* is **synthetic** (ACTDSP + IOPL console), not Sony's SELF
-  loader — and the *embedded* init binaries are SELF-encrypted, so ACTDSP
-  currently runs our plain test ELFs, not real Orbis. Genuine SELF *exec* is
-  still blocked (next bullet).
+  loader — but it can now run *real decrypted* Orbis code (kyty
+  `mini-syscore`), which reaches CPL3 and makes genuine syscalls. Genuine
+  SELF *exec* is still blocked (next bullet).
 - The embedded `mini-syscore` reaches CPL3 via ACTDSP but `#PF`s immediately —
-  its `.text` is SELF ciphertext (proven by segment entropy + entry disasm).
-  Real Orbis execution needs decrypted binaries or the SM.
+  its `.text` is SELF ciphertext. The **decrypted** kyty binary runs real
+  code but stalls on TLS/`%fs` init + an init abort (see
+  `REAL_ORBIS_USERLAND.md`).
 - Many kernel functions are INT3 holes → synthetic ret-stubs (documented per
   patch in `evidence/logs` SYNTH manifest and `A53_QEMU_NOTES.md`).
 - `fork()`/full process model is stubbed; `mmap`/`openat`/`stat`/`getdents`
