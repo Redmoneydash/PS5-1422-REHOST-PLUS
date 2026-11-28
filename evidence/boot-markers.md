@@ -13,6 +13,8 @@ The complete, unedited logs of both runs are in [`logs/`](logs/):
 | `logs/session157r6-gdbstep.log` | same run | the checkpoint and substitutions: `BTEXT-HIT`, the `CR3` domain, every `SYNTH-HARNESS:` and `*-INJECT:` line |
 | `logs/session148-serial.log` | earlier, fuller build | the same banner and marker (line 533), kept for reference |
 | `logs/session148-gdbstep.log` | same run | the gates and injects for that build |
+| `logs/session_inject_v5-serial.log` | **fork** userspace-exec | banner → `start_init` → `PS5 DISTRO INIT` → `PID=` → `FILE-READ` (CPL3 userspace) |
+| `logs/session_inject_v5-gdbstep.log` | same run | the ACTDSP sequence: `GSWALL` GS fix, `ACTDSP-PAGES` user tables, `ACTDSP-ELF` load, `IOPL3` markers |
 
 The `gdbstep` logs are the ones to read if you want to confirm the result is not a trampoline
 fall-through: `BTEXT-HIT: kernel entry 0xffffffff8045a6c0 REACHED (run valid)`, the kernel-domain
@@ -60,5 +62,28 @@ expected MP1/SMU/GPU fail-soft storm above the marker — e.g. `[MP1ERROR] : mp1
 FAILED`) — devices may fail, they may not *hang*. The marker is the kernel's own `printf`, not
 anything the harness emitted.
 
-The run continues past this point into mountroot and a userland exec attempt; those are beyond
-the device-config goal and are not claimed here.
+The run continues past this point into mountroot and a userland exec attempt. Upstream stopped
+at the resulting double fault; **this fork continues past it** — see the next section.
+
+## Past the wall — synthetic CPL3 userspace (this fork)
+
+Upstream's log ends at `start_init: trying /mini-syscore.elf` → `Fatal double fault` →
+`panic`. This fork's `session_inject_v5.sh` gets past that fault: the GS/CR3 root cause is
+fixed, and the ACTDSP loader runs a custom ELF at ring 3. The markers, in order:
+
+```
+ACTDSP: hit #1 ...                 <- loader armed at the kern_execve activator
+ACTDSP-PAGES: PML4[0]=... PDPT[0]=... PD[2]=...   <- user page tables built
+IOPL3-CONSOLE-OK                   <- CPL3 binary printed via outb(0x408)->isa-debugcon
+FILE-READ: ELF-MAGIC-OK            <- real file read through the kernel's open/read
+AFTER-SYSCALL-OK                   <- IOPL survives a syscall
+=== PS5 DISTRO INIT ===            <- resident init banner
+PID=0x00000033                     <- getpid() returned a real pid
+```
+
+These are the fork's proof that the genuine kernel creates a process, enters ring 3, and
+services real syscalls. They are **synthetic** userspace (ACTDSP + IOPL console), not genuine
+Orbis — see [`../docs/synthetic-register.md`](../docs/synthetic-register.md) `FS-01`–`FS-09`
+and [`../V7_EXEC_AUTH_BYPASS.md`](../V7_EXEC_AUTH_BYPASS.md). The full run is
+[`logs/session_inject_v5-serial.log`](logs/session_inject_v5-serial.log) +
+[`logs/session_inject_v5-gdbstep.log`](logs/session_inject_v5-gdbstep.log).

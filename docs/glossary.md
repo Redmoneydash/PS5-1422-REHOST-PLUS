@@ -84,3 +84,67 @@ individual devices failing; it does not tolerate one hanging.
 **S-xx / P-xx / L-xx.** The identifiers used in the register and comments: `S-xx` is a synthetic,
 `P-xx` is the patch that implements it, `L-xxx` is a logged experiment in the project's internal
 ledger (not published here) that introduced or changed it.
+
+**Orbis.** Sony's userland OS that runs on top of the (FreeBSD-derived) kernel — the games,
+`sce*` services, `mini-syscore`, the whole application environment. The kernel is FreeBSD; the
+world above it is Orbis. Booting "Orbis" means running genuine Sony userland binaries.
+
+**SELF / the SELF format.** Sony's encrypted executable container (`0xEEF51454`). Orbis binaries
+ship as SELF, not plain ELF — the kernel's `imgact` (image activator) recognises the magic and
+routes SELF to the secure processor for decryption/authentication. A plain ELF64 is *recognised*
+but no imgact cleanly loads it → `ENOEXEC`. See `SELF_DECRYPT_NOTES.md`.
+
+**imgact / image activator.** The kernel's exec-time format dispatcher: it sniffs the file magic
+and picks a loader. On 14.22 there is effectively one (`_exec_self_imgact`); genuine SELF exec is
+SM-mediated.
+
+**Secure processor / the SM / auth-manager.** The separate security silicon (AMD PSP `sbl0`,
+`0x1022:0x13ec`) that holds fused keys and performs SELF authenticate/decrypt. It is *not* the
+A53 — do not conflate them. SELF decryption cannot be reproduced without its fused keys.
+
+**ACTDSP.** This fork's synthetic exec path: a GDB-side loader that intercepts `kern_execve`,
+builds a user page-table hierarchy, maps a plain ELF64, and `iretq`s into ring 3. It exists
+because genuine SELF exec needs the secure processor. Registered as `FS-01` in the
+[synthetic register](synthetic-register.md).
+
+**CPL3 / ring 3 / userspace.** The least-privileged CPU mode where user programs run. The fork's
+milestone is getting a process to *enter* ring 3 and service real syscalls — synthetic, not
+genuine Orbis.
+
+**IOPL.** I/O Privilege Level — a per-thread flag (in `rflags`) that lets CPL3 code execute
+`in`/`out` port instructions. Real Orbis userland is IOPL=0; the fork's synthetic console sets
+IOPL=3 so PoC binaries can `outb(0x408)` to the serial console. Registered `FS-02`.
+
+**execve / the exec chain.** The syscall that replaces a process image. The fork maps the PS5
+syscall ABI and demonstrates `execve` chaining (a process exec'ing another by name →
+`rootfs/<name>`).
+
+**syscall ABI / `syscallnames[]`.** The kernel's syscall-number table. The fork mapped the
+FreeBSD-amd64 numbering (`exit=1`, `read=3`, `write=4`, `open=5`, `getpid=20`, `execve=59`,
+`mmap=477`, `openat=499`) — see `V7_EXEC_AUTH_BYPASS.md`.
+
+**iretq frame.** The interrupt-return stack frame the kernel builds to drop from ring 0 to ring
+3. The fork writes a synthetic one (user CS/SS/RIP/RFLAGS + IOPL) to enter CPL3.
+
+**MP4 / A53 / "Belize".** The PS5's dual-Cortex-A53 **service/management** coprocessor (ICC,
+power management, `deci5s` debug), reached as PCI device `mp40` through the **Belize** PCIe
+complex. Kernel drivers: `a53mm`, `a53io`, `mp4`, `decid`, `deci5s`. *Not* "Aeolia" (the PS4
+southbridge / a decoy PCI function) and *not* the security processor.
+
+**deci5s / SDBGP / ZCN.** The coprocessor debug/service protocol spoken over the A53's BAR2 +
+mailbox/rings. `deci5s` packets carry a `PD5s` magic; the A53 firmware services them.
+
+**BAR2 / mailbox / rings.** The MP4 device's memory-mapped command window and the shared-memory
+rings the host kernel and A53 firmware use to exchange commands. See `A53_QEMU_NOTES.md`.
+
+**a53_bridge.** `a53_bridge.py` — a Unix-socket daemon owning the Unicorn A53 firmware emulator
+and servicing the QEMU `mp4` device's BAR2/ZCN + deci5s commands. Research-stage.
+
+**rootfs.** The directory of plain ELF64 binaries the ACTDSP dynamic loader resolves
+`execve`'d filenames to (`/name` → `rootfs/<basename>`). You supply these — decrypted Orbis
+binaries or your own PoCs.
+
+**Kernel patch vs. synthetic.** The fork blurs upstream's clean split: some `FS-xx` entries are
+trampoline-style value fakes, others are *binary patches* to the kernel image itself (NOP'd lock
+assertions, the SELF-auth bypass). Both are registered; the distinction is *where* the substitution
+lives, not whether it is honest.

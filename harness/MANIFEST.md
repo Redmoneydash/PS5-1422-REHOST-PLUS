@@ -4,12 +4,17 @@ What each file is, what you must supply, and the exact build and run. This is th
 harness as used, not a cleaned-up reimplementation — the scripts are verbose because a harness
 that narrates what it did produces logs that can be audited later.
 
+This is the **fork's** manifest: it covers upstream's baseline boot *and* the userspace-exec /
+A53-bridge additions (`session_inject_v5.sh`, `custom/`, `ps5_belize.c`, `a53_bridge.py`, the
+`analysis_20261124_0714/` tools). See [`../FINDINGS.md`](../FINDINGS.md) for the milestone map.
+
 ## You must supply (not in this repository)
 
 | Item | How the harness finds it |
 |---|---|
 | A 14.22 kernel raw image | `export PS5_KERNEL_RAW=/path/to/kernel_raw_1422.bin` |
-| QEMU 8.2.2 with the device models built in | `export QEMU=<qemu-8.2.2>/build/qemu-system-x86_64` |
+| QEMU 8.2.2 with the device models built in | `export QEMU=<qemu-8.2.2>/build/qemu-system-x86_64-hvmodel` |
+| Plain-ELF64 userland binaries (userspace path only) | `rootfs/<name>` beside the harness — see §"userspace" below |
 
 See [`../docs/provenance.md`](../docs/provenance.md) for the image identity and
 [`../docs/reproducing.md`](../docs/reproducing.md) for the full procedure.
@@ -27,6 +32,7 @@ you do not build it by hand.
 | `patches_1422_q35s144r6.inc` | the 62-patch table — one entry per substitution the boot stands on |
 | `tramp1422_16g_q35s144.asm` | an earlier, fuller build kept for reference (see the methodology's reduction curve) |
 | `patches_1422_q35s144.inc` | that earlier build's patch table |
+| `tramp1422_pcist.asm` + `patches_1422_pcist.inc` | **fork** — the PCIST variant used by the device-config/userspace sessions |
 | `meta_1422_16g_q35.inc` | the handoff blob: E820 memory map, module metadata, the `kenv` loader environment |
 | `params.inc`, `tramp1422.ld`, `probe.ld` | assembly parameters and linker scripts |
 | `check_graft_seam.py` | structural checker — seams, terminators, no fall-through into out-of-line routines |
@@ -45,6 +51,7 @@ python3 trampoline/emu_graft_seam.py   <candidate>.elf
 | File | Role |
 |---|---|
 | `aeolia_hpet.c` | the HPET southbridge model: presents the Sony identity `hpet_pci` probes for, with QEMU's real HPET aliased into the aperture so the kernel's own driver drives a real timer |
+| `ps5_belize.c` | **fork** — the Belize PCIe/HPET (`belize-glue`, `0x104d:0x90ec`) and the `ari-stub` endpoint model; the device-model side of the A53/MP4 path |
 | `INTEGRATION.md` | HPET model drop-in + build against QEMU 8.2.2 |
 | `hvmodel.patch` | three QEMU 8.2.2 source edits that model the PSP mailbox and the boot-reached hypervisor calls — what the 62-patch baseline boot actually runs on |
 | `hvmodel.md` | what the three edits do, how to build the model QEMU, and how to verify it (by boot, not by hash) |
@@ -59,6 +66,9 @@ the baseline boots against. Each edit is also registered in
 | File | Role |
 |---|---|
 | `session157r6.sh` | the baseline boot that reaches `Device configuration finished.` — assembles the trampoline, asserts the image is not stale, launches QEMU, applies the debugger-side injects, enforces the gates |
+| `session_inject_v5.sh` | **fork** — the userspace-exec boot: kernel patches + ACTDSP loader + IOPL console; gets custom ELFs running at CPL3 (see `V7_EXEC_AUTH_BYPASS.md`) |
+| `session_inject_v5_syscall_*.sh`, `session_inject_v5_v6*.sh` | **fork** — dated variants of the inject harness kept for the experiment trail |
+| `session_mp4dev.sh` | **fork** — the A53/MP4 device bring-up session (research, in progress) |
 | `session148_q35.sh` | an earlier, fuller build kept for reference |
 | `qread.sh` | query a parked VM's memory/registers (one boot, unlimited reads) |
 | `park-stop.sh` | shut a parked VM down cleanly and release the boot lock |
@@ -66,17 +76,20 @@ the baseline boots against. Each edit is also registered in
 ```sh
 export PS5_KERNEL_RAW=/path/to/kernel_raw_1422.bin
 export QEMU=<qemu-8.2.2>/build/qemu-system-x86_64
-cd boot && bash session157r6.sh
+cd boot && bash session157r6.sh     # baseline -> device-config
+cd boot && bash session_inject_v5.sh # userspace-exec -> CPL3
 ```
 
 The script runs from `harness/boot/` and expects three things beside it: `wp3_boot/` (the
 trampoline sources — already a symlink to `../trampoline` in this repository), `coord/` at the repo
 root (the runtime lock — already present), and `bios/` (your QEMU's firmware, which you link once:
 `ln -s <qemu-8.2.2>/pc-bios bios`). Build artifacts and logs are written in place and are
-git-ignored.
+git-ignored. The userspace path additionally wants a `rootfs/` of plain ELF64 binaries and a few
+env vars — see [`../docs/reproducing.md`](../docs/reproducing.md) §5.
 
 Judge the run by the log, not the exit code: `BTEXT-HIT`, the `CR3-DOMAIN` line, a nonzero
-control read, and then the banner and the marker. A run without `BTEXT-HIT` is void.
+control read, and then the banner and the marker (or the CPL3 markers for the userspace path). A
+run without `BTEXT-HIT` is void.
 
 ## `analysis-index/` — static analysis tooling
 
@@ -97,3 +110,18 @@ python3 q.py func   0xffffffff804c3150
 python3 q.py decomp 0xffffffff804c3150
 python3 qcsv.py callers 0xffffffff80bf2cf0
 ```
+
+## Repository root — fork additions
+
+These live at the repo root (not under `harness/`) because they are the fork's working
+patchers, userspace sources, and bridge — kept visible rather than buried.
+
+| Path | Role |
+|---|---|
+| `custom/*.S` (`init.S`, `console.S`, `child.S`, `m.S`) | **fork** — the CPL3 userspace proof: IOPL console/syscall library + resident-init + exec-chain probes. Assemble to ELF64 EXEC @ `0x400000` |
+| `patch_inject_v*.py`, `patch_gs*.py`, `_gswall_patch*.py`, `_add_execve.py`, `_edit_imgact.py`, `_fix_gsfix.py`, `_swbp.py` | **fork** — GDB-side kernel patchers / breakpoint helpers that apply the userspace-exec fixes |
+| `a53_bridge.py` | **fork** — A53↔QEMU Unix-socket bridge: owns the Unicorn A53 firmware emulator, services the `mp4` device's BAR2/ZCN + deci5s/SDBGP commands. Path-specific, research-stage |
+| `analysis_20261124_0714/` | **fork** — imgact/execve disassembly & tracing tools (`imgact_decomp_full.txt`, `imgact_refs.txt`, `probe1.py`, `probe2.py`) |
+| `session_inject_v5_*.sh` | **fork** — dated variants of the inject harness kept for the experiment trail |
+| `FINDINGS.md` | the milestone map + file guide — start here |
+| `V7_EXEC_AUTH_BYPASS.md`, `SELF_DECRYPT_NOTES.md`, `A53_QEMU_NOTES.md`, `GS0_TRAP_RETURN_NOTES.md`, `V6_GS_FIX_NOTES.md`, `EMBEDDED_ELF_EXTRACTION.md` | the fork's research notes |

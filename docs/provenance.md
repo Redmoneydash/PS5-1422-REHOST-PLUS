@@ -34,10 +34,21 @@ nothing here depends on any such claim being true.
 
 Documentation and a harness: the boot-chain reconstruction (NASM trampoline and patch tables),
 one worked QEMU device model, the boot and parked-VM scripts, the static-analysis index tooling,
-and the complete logs of the two documented runs (`evidence/logs/`). Total footprint is well under
+and the complete logs of the documented runs (`evidence/logs/`). Total footprint is well under
 a megabyte. The `.gitignore` keeps firmware, dumps, build output, and regenerated boot logs out of
 history permanently; the only logs committed are the curated evidence runs, which contain kernel
 serial output and harness gate traces — no firmware, keys, or content.
+
+**This fork extends that** with the userspace-exec and coprocessor work: the research notes
+(`V7_EXEC_AUTH_BYPASS.md`, `SELF_DECRYPT_NOTES.md`, `A53_QEMU_NOTES.md`, the GS/V6/ELF notes),
+the `session_inject_v5.sh` inject harness + kernel patchers, the `custom/` CPL3 userspace PoC
+sources, the `ps5_belize.c` device model, `a53_bridge.py`, the `analysis_20261124_0714/` tools,
+the PCIST trampoline variant, and the `session_inject_v5` evidence logs. See
+[`../FINDINGS.md`](../FINDINGS.md).
+
+A real **13.60 NAND dump** was used during research to compare kernel behaviour and locate
+SELF-encrypted Orbis binaries. It is **not** redistributed and no bytes from it are committed —
+it is referenced only as an external artifact, exactly like the 14.22 kernel.
 
 ## What it deliberately excludes
 

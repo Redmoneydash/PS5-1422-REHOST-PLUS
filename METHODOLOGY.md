@@ -23,6 +23,16 @@ kernel's own expectations.
 New to the vocabulary (*trampoline*, *synthetic*, *the gate*, *graft*)? See the
 [glossary](docs/glossary.md).
 
+> **Fork continuation.** This document is upstream's method for the *boot-chain*
+> contract — still fully applicable. This fork extends the same discipline **past
+> device-config into the exec/userspace path**: the double fault at `start_init`→
+> `execve` was root-caused as a boot-contract gap (`GS_BASE`/`KERNEL_GS_BASE`
+> never initialised → recursive #PF → IST stack exhaustion → #DF), and the
+> userspace-exec path adds a second class of synthetics (`FS-xx`, the ACTDSP
+> loader). The governing rule is unchanged: **supply what the kernel asked for,
+> never delete the check** — see [`V7_EXEC_AUTH_BYPASS.md`](V7_EXEC_AUTH_BYPASS.md)
+> and [`docs/synthetic-register.md`](docs/synthetic-register.md) `FS-01`–`FS-09`.
+
 ---
 
 ## 1. The core method

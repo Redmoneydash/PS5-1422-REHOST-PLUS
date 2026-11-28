@@ -1,5 +1,11 @@
 # Aeolia-HPET QEMU device — integration (hardware-supply track, L-345/L-347)
 
+> **Fork note.** This doc covers `aeolia_hpet.c` (the HPET southbridge). The fork adds a
+> sibling model, **`ps5_belize.c`** — the Belize PCIe/HPET (`belize-glue`, `0x104d:0x90ec`)
+> and the `ari-stub` endpoint, for the A53/MP4 coprocessor path. It is *not* required for the
+> baseline or userspace-exec boots; see `A53_QEMU_NOTES.md` for its `-device` hookup and BAR
+> map.
+
 Presents the Sony southbridge identity the PS5 14.22 `hpet_pci` driver requires, with
 QEMU's genuine HPET aliased into the aperture so the real driver drives a real timer.
 Target: QEMU **8.2.2** source (the `-M pc` i440fx build the harness uses, L-346).
