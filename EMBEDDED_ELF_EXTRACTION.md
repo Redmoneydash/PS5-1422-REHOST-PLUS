@@ -75,32 +75,23 @@ boilerplate only). Do NOT use it as the init payload — use blob2 instead.
   kernel reads its OWN embedded ELF, so injecting a foreign file needs a
   pre-extraction blob patch or md0 page patch — non-trivial.
 
-## RUNNING the embedded init (the ACTDSP path — DONE)
+## RUNNING the embedded init via ACTDSP — it is SELF-encrypted (DIAGNOSED)
 
-The embedded `mini-syscore` (`blob2`, `ET_EXEC`, entry `0x400080`) is directly
-loadable by ACTDSP — its `PT_LOAD` vaddrs (`0x400000`/`0x520000`/`0x574000`)
-all fall inside ACTDSP's existing `0x400000`–`0x5fffff` user superpage, and
-`e_entry`/`phnum` parse cleanly (6 phdrs: `LOAD`×3 + GNU_EH + Orbis
-`0x61000001` + `TLS`; ACTDSP maps only `PT_LOAD`, ignores the rest).
-
-**How to run it:** copy `embedded_elves/blob2_0x1cb8168.elf` over
-`/root/ps5-1422/rootfs/mini-syscore.elf` (ACTDSP resolves `execve`'s basename
-to `rootfs/<name>`), then boot `session_inject_v5.sh`. Result
-(`evidence/logs/session_orbis_msc-*`):
+Feeding `blob2` through ACTDSP reaches CPL3 but **`#PF`s immediately** — the
+embedded init is a SELF: ELF header/program headers are plaintext, but the
+`.text`/`.rodata`/`.data` LOAD segments are SELF ciphertext (segment entropy
+7.73 vs ~5.8 for real code; entry disasm is garbage vs kyty's clean
+`55 48 89 e5` prologue). The CPU executes the ciphertext literally →
+`imul ebx,[rdi]` with `rdi=0` → user `#PF` loop at `0x400081`.
 
 ```
-ACTDSP-ELF: entry=0x400080 phoff=0x40 phentsize=56 phnum=6 size=0x18ff78
-ACTDSP-ELF: LOAD va=0x400000 ... -> pa=0x20000000   (x3 segments)
-ACTDSP-STACK: entry=0x400080 rsp=0x7fece0 ... auxv=10
-ACTDSP-IRETQ: ... CS=0x43 RIP=0x3002 iopl3=True
-=== V5: USER MODE REACHED @0x400080 (mini-syscore entry) ===
-  CPL=3 (3=user mode PROVED)
+ACTDSP-ELF: entry=0x400080 ... (3 PT_LOAD segs mapped)
+ACTDSP-IRETQ: ... CS=0x43 -> CPL=3 PROVED
+int log: v=0e (#PF) e=0004 cpl=3 IP=0x400081 CR2=0x0  (repeats — fault loop)
 ```
 
-The genuine embedded Orbis init binary executes at ring 3 on the genuine
-kernel — **the loader is synthetic (ACTDSP), the binary is real Sony code.**
-
-**What it needs next (the open frontier):** TLS/`%fs` setup, `sce*` syscall
-coverage, `/dev` nodes, and the service stack before it can do real work.
-Whether it advances or stalls on an early syscall is the current question —
-trace its syscall stream to find out.
+**Conclusion:** the embedded init is SELF-encrypted exactly like external
+SELF binaries — the SM/auth-manager wall applies to it too. ACTDSP can only
+run *plaintext* ELFs. Genuine Orbis execution needs either a **decrypted**
+binary (e.g. kyty's `firmware/decrypted/mini-syscore.elf`, but that's 13.60)
+or SELF decryption (secure processor, fused keys). See `SELF_DECRYPT_NOTES.md`.

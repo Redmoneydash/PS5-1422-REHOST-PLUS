@@ -22,6 +22,7 @@
 # boot / debug logs (regenerated each run)
 *.log
 *.out
+*.uart
 qemu_err*.txt
 
 # generated static-analysis index blobs (regenerated from your kernel)
