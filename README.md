@@ -52,8 +52,11 @@ Upstream's boot ends at `start_init: trying /mini-syscore.elf` →
 Custom userspace runs at CPL3 and talks to the kernel through real syscalls.
 `custom/console.S` + `custom/init.S` are the proof — a few hundred lines of asm
 that `open`/`read`/`write`/`getpid`/`execve`-chain and print to serial via an
-IOPL `outb(0x408)` console. See [`V7_EXEC_AUTH_BYPASS.md`](V7_EXEC_AUTH_BYPASS.md)
-for the full chain.
+IOPL `outb(0x408)` console. The committed run is in
+[`evidence/logs/session_inject_v5-serial.log`](evidence/logs/session_inject_v5-serial.log)
+(`PS5 DISTRO INIT` → `PID=` → `FILE-READ`) with the full ACTDSP sequence in
+[`session_inject_v5-gdbstep.log`](evidence/logs/session_inject_v5-gdbstep.log).
+See [`V7_EXEC_AUTH_BYPASS.md`](V7_EXEC_AUTH_BYPASS.md) for the full chain.
 
 ## What's genuine vs. synthetic — read this first
 
@@ -61,8 +64,9 @@ for the full chain.
   own code; syscall/file/device behavior below the boundary is real.
 - **Synthetic:** userspace is *our* mechanism (ACTDSP loader + IOPL console),
   not Sony's SELF loader — it exists because genuine SELF exec needs the
-  secure processor. Many kernel functions are INT3 holes answered by documented
-  ret-stubs (the `SYNTH` manifest in `evidence/logs` and `docs/synthetic-register.md`).
+  secure processor. Kernel substitutions are registered as `S-xx` (upstream
+  trampoline) and `FS-xx` (this fork's exec path) in
+  [`docs/synthetic-register.md`](docs/synthetic-register.md).
 
 Every substitution is written down with its address and how to undo it. The
 accounting is as much the point as the boot.
@@ -77,6 +81,8 @@ accounting is as much the point as the boot.
 | follow the A53/MP4 coprocessor bridge | [`A53_QEMU_NOTES.md`](A53_QEMU_NOTES.md) |
 | see the double-fault root cause + fix | [`GS0_TRAP_RETURN_NOTES.md`](GS0_TRAP_RETURN_NOTES.md), [`V6_GS_FIX_NOTES.md`](V6_GS_FIX_NOTES.md) |
 | understand the base rehost + method | [`METHODOLOGY.md`](METHODOLOGY.md), [`docs/`](docs/) |
+| audit every substitution (incl. the fork's `FS-xx`) | [`docs/synthetic-register.md`](docs/synthetic-register.md) |
+| reproduce the userspace-exec boot | [`docs/reproducing.md`](docs/reproducing.md) §5 |
 | run it against your own kernel | [`docs/reproducing.md`](docs/reproducing.md) |
 
 ## Repository layout
@@ -102,7 +108,7 @@ PS5-1422-REHOST-PLUS/
 │   ├── qemu-device-models/         QEMU device models (ps5_belize.c, aeolia_hpet.c, hvmodel)
 │   ├── trampoline/                 boot trampoline + PCIST patch tables
 │   └── analysis-index/             static-analysis tooling
-└── evidence/logs/               boot serial + GDB step logs
+└── evidence/logs/               boot serial + GDB step logs (incl. session_inject_v5 userspace run)
 ```
 
 ## What you won't find here
