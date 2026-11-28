@@ -1,0 +1,17 @@
+# Normalize line endings to LF in the repository.
+# The working tree lives on Windows (CRLF); store LF so diffs stay clean.
+* text=auto eol=lf
+
+# Shell scripts must stay LF to run under bash/WSL.
+*.sh    text eol=lf
+*.bash  text eol=lf
+
+# Python / C sources.
+*.py    text eol=lf
+*.c     text eol=lf
+*.h     text eol=lf
+*.java  text eol=lf
+
+# Docs.
+*.md    text eol=lf
+*.txt   text eol=lf

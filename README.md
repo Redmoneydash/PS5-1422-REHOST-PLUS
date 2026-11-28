@@ -20,6 +20,19 @@ it took to get there.
 
 </div>
 
+> ### ⑂ Fork — continued past upstream's endpoint
+>
+> This is a fork of [`Redomic/PS5-1422-REHOST`](https://github.com/Redomic/PS5-1422-REHOST)
+> that pushes the rehost **past upstream's documented wall**. Upstream's boot ends at
+> `start_init: trying /mini-syscore.elf` → `Fatal double fault` → `panic`. This fork
+> root-causes that fault (`GS_BASE=0` → recursive #PF → IST stack exhaustion) and gets
+> **synthetic CPL3 userspace executing** (a GDB-side ELF loader + mapped syscall ABI +
+> IOPL serial console), then opens the **A53/MP4 coprocessor bridge** and the **SELF /
+> secure-processor decrypt** analysis.
+>
+> **See [`FINDINGS.md`](FINDINGS.md)** for the full delta, milestone table, and file map.
+> Everything below this notice is upstream's original write-up, preserved for context.
+
 ---
 
 A PlayStation 5 and this PC are closer than they look. Both are x86-64 on AMD; the console's
