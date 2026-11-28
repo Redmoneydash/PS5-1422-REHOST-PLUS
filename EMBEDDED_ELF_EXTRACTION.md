@@ -74,3 +74,33 @@ boilerplate only). Do NOT use it as the init payload — use blob2 instead.
   `/root/ps5-1422/mini-syscore-1422.self` (ptype system_exec=0x8), but the
   kernel reads its OWN embedded ELF, so injecting a foreign file needs a
   pre-extraction blob patch or md0 page patch — non-trivial.
+
+## RUNNING the embedded init (the ACTDSP path — DONE)
+
+The embedded `mini-syscore` (`blob2`, `ET_EXEC`, entry `0x400080`) is directly
+loadable by ACTDSP — its `PT_LOAD` vaddrs (`0x400000`/`0x520000`/`0x574000`)
+all fall inside ACTDSP's existing `0x400000`–`0x5fffff` user superpage, and
+`e_entry`/`phnum` parse cleanly (6 phdrs: `LOAD`×3 + GNU_EH + Orbis
+`0x61000001` + `TLS`; ACTDSP maps only `PT_LOAD`, ignores the rest).
+
+**How to run it:** copy `embedded_elves/blob2_0x1cb8168.elf` over
+`/root/ps5-1422/rootfs/mini-syscore.elf` (ACTDSP resolves `execve`'s basename
+to `rootfs/<name>`), then boot `session_inject_v5.sh`. Result
+(`evidence/logs/session_orbis_msc-*`):
+
+```
+ACTDSP-ELF: entry=0x400080 phoff=0x40 phentsize=56 phnum=6 size=0x18ff78
+ACTDSP-ELF: LOAD va=0x400000 ... -> pa=0x20000000   (x3 segments)
+ACTDSP-STACK: entry=0x400080 rsp=0x7fece0 ... auxv=10
+ACTDSP-IRETQ: ... CS=0x43 RIP=0x3002 iopl3=True
+=== V5: USER MODE REACHED @0x400080 (mini-syscore entry) ===
+  CPL=3 (3=user mode PROVED)
+```
+
+The genuine embedded Orbis init binary executes at ring 3 on the genuine
+kernel — **the loader is synthetic (ACTDSP), the binary is real Sony code.**
+
+**What it needs next (the open frontier):** TLS/`%fs` setup, `sce*` syscall
+coverage, `/dev` nodes, and the service stack before it can do real work.
+Whether it advances or stalls on an early syscall is the current question —
+trace its syscall stream to find out.

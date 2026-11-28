@@ -45,13 +45,19 @@ execve→user transition. That is upstream's stopping point.
   (`custom/*.S`, `V7_EXEC_AUTH_BYPASS.md`)
 - **Diagnosed the SELF wall** — native Orbis exec needs the secure
   processor's SM (fused keys); no offline decryptor exists. (`SELF_DECRYPT_NOTES.md`)
-- **Opened the coprocessor path** — A53/MP4 ("Aeolia") PCI topology, BAR2/
+- **Opened the coprocessor path** — A53/MP4 ("Belize") PCI topology, BAR2/
   mailbox, QEMU device models, `a53_bridge.py`. (`A53_QEMU_NOTES.md`)
+- **Ran the real embedded Orbis init at CPL3** — fed the kernel's own
+  embedded `mini-syscore` (`ET_EXEC`, entry `0x400080`) through ACTDSP: it
+  loads, `iretq`s to ring 3, and stays alive in user mode. Real Sony
+  userland code executing on the genuine kernel — the loader is still
+  synthetic, but the *binary* is genuine Orbis. (`evidence/logs/session_orbis_msc-*`)
 - **Located a real 13.60 NAND dump** and confirmed its OS binaries are
   SELF-encrypted → the plaintext-binary path to Orbis boot.
 
 In short: **upstream reaches `start_init`→#DF; this fork reaches synthetic
-CPL3 userspace and maps the route to real Orbis + the A53/MP4 bridge.**
+CPL3 userspace *and* gets the genuine embedded Orbis init binary executing at
+ring 3, and maps the route to the A53/MP4 bridge.**
 
 ---
 
@@ -83,18 +89,25 @@ deci5s service protocol.
 | 9 | Custom asm userspace: `open`/`read`/`write`/`getpid`/`execve` verified | DONE | `custom/*.S`, `V7_EXEC_AUTH_BYPASS.md` |
 | 10 | `read()` panic fix (`__mtx_unlock_flags` `td_locks` underflow NOP) | DONE | `V7_EXEC_AUTH_BYPASS.md` |
 | 11 | Console output via IOPL=3 `outb(0x408)`→`isa-debugcon`→serial | DONE | `custom/console.S`, `V7_EXEC_AUTH_BYPASS.md` |
+| 11b | **Real embedded Orbis `mini-syscore` (`ET_EXEC`) at CPL3 via ACTDSP — alive in user mode** | DONE (enters + runs; full init needs runtime env) | `evidence/logs/session_orbis_msc-*`, `EMBEDDED_ELF_EXTRACTION.md` |
 | 12 | A53/MP4 PCI bridge: topology, BAR2, mailbox, QEMU device models | IN PROGRESS | `A53_QEMU_NOTES.md` |
-| 13 | Boot real Orbis userspace | BLOCKED (see §4) | `SELF_DECRYPT_NOTES.md`, `A53_QEMU_NOTES.md` |
+| 13 | Boot real Orbis userspace to a working shell/services | BLOCKED→IN PROGRESS (binary runs; needs TLS/sce* syscalls//dev/services) | `SELF_DECRYPT_NOTES.md`, `A53_QEMU_NOTES.md` |
 
 ## 3. The two execution paths (do not conflate)
 
 - **Genuine kernel** — the rehosted 14.22 kernel is real Sony code; all
   memory/device/exec behavior below the syscall boundary is genuine.
 - **Synthetic userspace (ACTDSP)** — a GDB-side loader that intercepts
-  `execve`, maps a *plain* ELF64 into the new process, and `iretq`s to CPL3.
+  `execve`, maps an ELF64 into the new process, and `iretq`s to CPL3.
   This is **our** mechanism, not Sony's SELF loader. It exists because the
   genuine path is gated by the secure processor (next section). Treat every
   ACTDSP behavior as an emulation decision, not hardware fact.
+- **The binary can now be genuine Orbis** — ACTDSP resolves `execve`'s target
+  to `rootfs/<name>`; point that at the kernel's own embedded `mini-syscore`
+  (`ET_EXEC`) and *real Sony userland code* runs at ring 3. The loader and
+  process environment are still synthetic — but the instruction stream is
+  genuine. This is the current frontier: making that binary *do* something
+  needs the Orbis runtime env (TLS, `sce*` syscalls, `/dev`, services).
 
 ## 4. The SELF / secure-processor wall (the central finding)
 
@@ -156,13 +169,20 @@ PS5 PCI topology (from `A53_QEMU_NOTES.md`):
 
 ## 7. Known limitations / honest caveats
 
-- Userspace is **synthetic** (ACTDSP + IOPL console), not genuine Orbis.
+- The *loader* is **synthetic** (ACTDSP + IOPL console), not Sony's SELF
+  loader — but the *binary* can now be genuine Orbis (`mini-syscore` runs at
+  CPL3). Genuine SELF *exec* is still blocked (next bullet).
+- The real `mini-syscore` **enters and stays in user mode** but is not yet
+  proven to make progress — it needs TLS/`%fs`, `sce*` syscall coverage,
+  `/dev` nodes, and services. Whether it advances or stalls on an early
+  syscall is the open question.
 - Many kernel functions are INT3 holes → synthetic ret-stubs (documented per
   patch in `evidence/logs` SYNTH manifest and `A53_QEMU_NOTES.md`).
 - `fork()`/full process model is stubbed; `mmap`/`openat`/`stat`/`getdents`
   are **untested** (per `V7_EXEC_AUTH_BYPASS.md`).
 - No real UART/`ttyu0` binding yet (IOPL path suffices for our binaries).
-- Orbis boot blocked on SELF decrypt (needs plaintext binaries or SM keys).
+- Orbis boot blocked on SELF decrypt for *external* binaries (needs plaintext
+  or SM keys); the *embedded* init binaries are already plain ELF and do run.
 
 ## 8. Suggested reading order for a reviewer
 
